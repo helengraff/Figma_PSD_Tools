@@ -2,7 +2,7 @@
 
 [![Figma Community](docs/badge-figma.svg)](https://www.figma.com/community/plugin/1713607128561020332)
 ![Privacy](docs/badge-privacy.svg)
-
+![PSD Tool Cover](docs/cover-1920x1080.png)
 
 Import layered `.psd` / `.psb` files into Figma with full layer hierarchy and 2D compact asset extraction, or export Figma frames back into multi-layered `.psd` files — **100% locally** with zero external servers.
 
