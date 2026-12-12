@@ -21,6 +21,7 @@ export function t(key: string, params?: Record<string, string | number>): string
 }
 
 export function setStatusKey(key: string, params?: Record<string, string | number>): void {
+  $('status').classList.toggle('error', /^(err\.|exp\.(empty|size|badType|multi)|ast\.(empty|failed|unsupported))/.test(key));
   state.statusKey = key;
   state.statusParams = params;
   setStatus(t(key, params));

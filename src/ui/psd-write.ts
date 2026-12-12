@@ -28,8 +28,9 @@ export async function buildAndDownloadPsd(payload: ExportPayload): Promise<void>
   const width = Number.isFinite(payload.width) ? Math.max(1, Math.round(payload.width)) : 1;
   const height = Number.isFinite(payload.height) ? Math.max(1, Math.round(payload.height)) : 1;
   const children = await toPsdChildren(payload.nodes);
-  const psd: Record<string, unknown> = { width, height, children };
-  const bytes = toUint8Array(lib.writePsd(psd), 'буфер PSD');
+  const canvas = await pngToCanvas(payload.compositePng, width, height);
+  const psd = { width, height, canvas, children };
+  const bytes = toUint8Array(lib.writePsd(psd, { generateThumbnail: true }), 'буфер PSD');
   if (bytes.byteLength === 0) throw new Error('Запись PSD вернула пустой буфер');
   const buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
   const name = typeof payload.frameName === 'string' && payload.frameName ? payload.frameName : 'export';
@@ -58,40 +59,19 @@ async function toPsdChildren(nodes: ExportNodePayload[]): Promise<Record<string,
       // его невидимым. right/bottom задаём явно, hidden/opacity — видимый слой.
       // opacity в ag-psd шкалы 0..1 (пишется как clamp(opacity,0,1)*255) —
       // та же шкала, что у растровых слоёв выше.
-      const w = Number.isFinite(n.w) ? n.w : 0;
-      const h = Number.isFinite(n.h) ? n.h : 0;
-      const layer: Record<string, unknown> = {
-        name,
-        left,
-        top,
-        right: left + w,
-        bottom: top + h,
-        hidden: false,
-        opacity,
-        blendMode,
+      // Photoshop показывает этот растр до пересчёта редактируемого текста.
+      const canvas = await pngToCanvas(toUint8Array(n.png, name));
+      out.push({
+        name, left, top, opacity, blendMode, canvas,
+        right: left + canvas.width,
+        bottom: top + canvas.height,
         text: buildText(n, left, top),
-      };
-      // PNG-рендер текста как растровая подложка: Photoshop показывает
-      // точный вид текста сразу при открытии файла.
-      if (n.png) {
-        try {
-          const png = toUint8Array(n.png, 'PNG текста слоя «' + name + '»');
-          if (png.byteLength > 0) layer.imageData = await pngToImageData(png);
-        } catch {
-          // Без подложки не критично: Photoshop отрисует живой текст сам.
-        }
-      }
-      out.push(layer);
-    } else if (n.png) {
-      let png: Uint8Array;
-      try {
-        png = toUint8Array(n.png, 'PNG слоя «' + name + '»');
-      } catch {
-        continue;
-      }
-      if (png.byteLength === 0) continue;
-      const img = await pngToImageData(png);
-      out.push({ name, left, top, opacity, blendMode, imageData: img });
+      });
+    } else {
+      const png = toUint8Array(n.png, name);
+      if (!png.byteLength) throw new Error('Empty PNG');
+      const canvas = await pngToCanvas(png);
+      out.push({ name, left, top, opacity, blendMode, canvas });
     }
   }
   return out;
@@ -103,18 +83,17 @@ function buildText(n: ExportNodePayload, left: number, top: number): Record<stri
   // Figma использует \u2028/\u2029 для переносов строк; PSD понимает только \n.
   const characters = (typeof t.characters === 'string' ? t.characters : '').replace(/[\u2028\u2029]/g, '\n');
   const color = t.color
-    ? { r: Math.round(t.color.r * 255), g: Math.round(t.color.g * 255), b: Math.round(t.color.b * 255), a: 1 }
-    : { r: 0, g: 0, b: 0, a: 1 };
+    ? { r: Math.round(t.color.r * 255), g: Math.round(t.color.g * 255), b: Math.round(t.color.b * 255) }
+    : { r: 0, g: 0, b: 0 };
   // fontSize обязан быть > 0, иначе Photoshop делает слой невидимым.
   const fontSize = typeof t.fontSize === 'number' && t.fontSize > 0 ? t.fontSize : 12;
   // PostScript-имя шрифта (например, 'Roboto-Bold' или 'ArialMT') — по нему Photoshop ищет шрифт.
-  const fontName = t.postscriptName || 'ArialMT';
   const style: Record<string, unknown> = {
-    font: { name: fontName, postscriptName: fontName },
+    font: { name: 'ArialMT' },
     fontSize,
     fillColor: color,
   };
-  const para: Record<string, unknown> = {};
+  const para: Record<string, unknown> = { justification: 'left' };
   if (t.align === 'LEFT') para.justification = 'left';
   else if (t.align === 'CENTER') para.justification = 'center';
   else if (t.align === 'RIGHT') para.justification = 'right';
@@ -124,26 +103,30 @@ function buildText(n: ExportNodePayload, left: number, top: number): Record<stri
     // Точка привязки текста в PSD — базовая линия первой строки,
     // а не левый верхний угол: y = top + fontSize.
     transform: [1, 0, 0, 1, left, top + fontSize],
-    styleRuns: [{ length: characters.length, style }],
+    style,
+    gridding: 'none',
+    orientation: 'horizontal',
     paragraphStyle: para,
     antiAlias: 'smooth',
   };
 }
 
-async function pngToImageData(png: Uint8Array): Promise<{ width: number; height: number; data: Uint8ClampedArray }> {
+async function pngToCanvas(png: Uint8Array, width?: number, height?: number): Promise<HTMLCanvasElement> {
   // На случай прихода ArrayBuffer/иного view из postMessage - нормализуем.
   const bytes = toUint8Array(png, 'PNG-данные слоя');
   const blob = new Blob([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer], {
     type: 'image/png',
   });
   const bmp = await createImageBitmap(blob);
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, bmp.width);
-  canvas.height = Math.max(1, bmp.height);
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('canvas 2d context unavailable');
-  ctx.drawImage(bmp, 0, 0);
-  bmp.close();
-  const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-  return { width: imgData.width, height: imgData.height, data: imgData.data };
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = width ?? bmp.width;
+    canvas.height = height ?? bmp.height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('canvas 2d context unavailable');
+    ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    return canvas;
+  } finally {
+    bmp.close();
+  }
 }

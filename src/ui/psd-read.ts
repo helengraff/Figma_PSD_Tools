@@ -1,4 +1,4 @@
-// Чтение PSD в iframe:guards (CMYK/adjustment), обход слоёв, подготовка PNG.
+// Чтение PSD в iframe:проверка CMYK, обход слоёв, подготовка PNG.
 import { agPsd, initAgPsd } from './agpsd';
 import { FigmaEffectPayload, ImportSettings, LayerPayload, TextPayload } from '../types';
 import { psdBlendToFigma } from '../blendmap';
@@ -20,7 +20,16 @@ export interface WarnItem {
   params?: Record<string, string | number>;
 }
 
+export interface LayerSize {
+  name: string;
+  side: number;
+  hidden: boolean;
+  text: boolean;
+  padding: [number, number];
+}
+
 export interface PsdStructure {
+  layerSizes: LayerSize[];
   width: number;
   height: number;
   layerCount: number;
@@ -129,7 +138,7 @@ function to01(v: unknown): number {
  * Извлекает параметры текстового слоя: символы, шрифт (PostScript-имя), размер, цвет, выравнивание.
  * Приоритет — основной стиль слоя (text.style); если он пустой, берём стиль первого styleRun.
  */
-function textPayloadOf(layer: any): TextPayload {
+function textPayloadOf(layer: any, scale: number): TextPayload {
   const t = layer.text;
   let style: any = t && t.style ? t.style : undefined;
   const styleHasData = !!(style && (style.font || typeof style.fontSize === 'number' || style.fillColor));
@@ -137,13 +146,20 @@ function textPayloadOf(layer: any): TextPayload {
     style = t.styleRuns[0].style;
   }
   const fontName = style && style.font && typeof style.font.name === 'string' ? style.font.name : null;
-  const fontSize = style && typeof style.fontSize === 'number' ? style.fontSize : null;
+  const rawSize = style?.fontSize ?? t.styleRuns?.[0]?.style?.fontSize;
+  // Длина локальной оси Y учитывает и поворот матрицы текста.
+  const matrix = t.transform;
+  const sy = matrix ? Math.hypot(matrix[2], matrix[3]) : 1;
+  const scaleY = Number.isFinite(sy) && sy > 0 ? sy : 1;
+  const fontSize = Number.isFinite(rawSize) && rawSize > 0
+    ? Math.round(rawSize * scaleY) * scale
+    : null;
   // fillColor в PSD хранится в шкале 0..255 — переводим в 0..1 для Figma.
   const color = style && style.fillColor
     ? { r: to01(style.fillColor.r), g: to01(style.fillColor.g), b: to01(style.fillColor.b) }
     : null;
   let align: string | null = null;
-  const just = t && t.paragraphStyle ? t.paragraphStyle.justification : undefined;
+  const just = t.paragraphStyle?.justification ?? t.paragraphStyleRuns?.[0]?.style?.justification;
   if (just === 'center') align = 'CENTER';
   else if (just === 'right') align = 'RIGHT';
   else if (just === 'justify-left') align = 'JUSTIFIED';
@@ -162,11 +178,25 @@ export async function readPsdStructure(file: File): Promise<PsdStructure> {
   const psd = agPsd.readPsd(buf, { skipLayerImageData: true, skipThumbnail: true });
   let layerCount = 0;
   const adjustmentNames: string[] = [];
-  const walk = (layer: any): void => {
+  const layerSizes: LayerSize[] = [];
+  const walk = (layer: any, parentHidden = false): void => {
+    const hidden = parentHidden || !!layer.hidden;
     if (layer.children) {
-      for (const child of layer.children) walk(child);
+      for (const child of layer.children) walk(child, hidden);
     } else {
       layerCount++;
+      const w = (layer.right ?? 0) - (layer.left ?? 0);
+      const h = (layer.bottom ?? 0) - (layer.top ?? 0);
+      if (!layer.adjustment && w > 0 && h > 0) {
+        const padding = (keep: boolean) => {
+          const { drop, glow } = planEffects(layer.effects, keep);
+          return (drop ? shadowPad(drop) : 0) + (glow ? glowPad(glow) : 0);
+        };
+        layerSizes.push({
+          name: String(layer.name || '—'), side: Math.max(w, h), hidden,
+          text: !!layer.text?.text, padding: [padding(false), padding(true)],
+        });
+      }
     }
     if (layer.adjustment && typeof layer.adjustment.type === 'string') adjustmentNames.push(layer.name);
   };
@@ -179,15 +209,24 @@ export async function readPsdStructure(file: File): Promise<PsdStructure> {
     colorMode: String(psd.colorMode ?? 'RGB'),
     bitsPerChannel: typeof psd.bitsPerChannel === 'number' ? psd.bitsPerChannel : 8,
     adjustmentNames,
+    layerSizes,
     preview: buildPreview(psd),
   };
+}
+
+function shadowPad(drop: NonNullable<EffectPlan['drop']>): number {
+  return Math.ceil(Math.abs(drop.offset.x) + Math.abs(drop.offset.y) + drop.radius * 2 + drop.spread);
+}
+
+function glowPad(glow: NonNullable<EffectPlan['glow']>): number {
+  return Math.ceil(glow.radius * 2 + 2);
 }
 
 function bakeDropShadow(
   src: HTMLCanvasElement,
   drop: { offset: { x: number; y: number }; radius: number; spread: number; color: { r: number; g: number; b: number } },
 ): { canvas: HTMLCanvasElement; pad: number } {
-  const pad = Math.ceil(Math.abs(drop.offset.x) + Math.abs(drop.offset.y) + drop.radius * 2 + drop.spread);
+  const pad = shadowPad(drop);
   const out = document.createElement('canvas');
   out.width = src.width + pad * 2;
   out.height = src.height + pad * 2;
@@ -206,7 +245,7 @@ function bakeGlow(
   src: HTMLCanvasElement,
   glow: { radius: number; color: { r: number; g: number; b: number } },
 ): { canvas: HTMLCanvasElement; pad: number } {
-  const pad = Math.ceil(glow.radius * 2 + 2);
+  const pad = glowPad(glow);
   const w = src.width + pad * 2;
   const h = src.height + pad * 2;
   const sil = document.createElement('canvas');
@@ -343,12 +382,21 @@ export async function readPsdFull(
   onPhase('prog.encode');
   const layers: LayerPayload[] = [];
   let skipped = 0;
+  let unsupported = 0;
+  let reduced = 0;
+  const maxImageSide = 4096;
   const sx = (v: number): number => Math.round(v * scale);
   const walk = async (layer: any, parentKey: string | null, index: number): Promise<void> => {
     const key = (parentKey ? parentKey + '/' : '') + index + '-' + String(layer.name ?? 'layer');
     const hidden = !!layer.hidden;
     if (hidden && !settings.importHidden) {
       skipped += subtreeCount(layer);
+      return;
+    }
+    // Коррекции зависят от нижних слоёв и не имеют самостоятельного растра.
+    if (layer.adjustment) {
+      skipped++;
+      unsupported++;
       return;
     }
     const visible = !hidden;
@@ -378,6 +426,7 @@ export async function readPsdFull(
       blendMode = 'NORMAL';
     }
     if (layer.children) {
+      const groupIndex = layers.length;
       layers.push({ ...base, kind: 'group', leaf: false, blendMode, notes });
       const kids: any[] = layer.children;
       let i = 0;
@@ -385,59 +434,79 @@ export async function readPsdFull(
         await walk(child, key, i);
         i++;
       }
+      if (layers.length === groupIndex + 1) {
+        layers.pop();
+        skipped++;
+        unsupported++;
+      }
       return;
     }
     const isText = !!(layer.text && layer.text.text);
     if (isText && settings.keepText) {
-      layers.push({ ...base, kind: 'text', text: textPayloadOf(layer), leaf: true, blendMode, notes });
+      layers.push({ ...base, kind: 'text', text: textPayloadOf(layer, scale), leaf: true, blendMode, notes });
       return;
     }
     const canvas: HTMLCanvasElement | undefined = layer.canvas;
     if (!canvas || canvas.width === 0 || canvas.height === 0) {
       skipped++;
+      unsupported++;
       return;
     }
-    let work = canvas;
-    const maskCanvas: HTMLCanvasElement | undefined = layer.mask && layer.mask.canvas;
-    if (maskCanvas) {
-      if (settings.bakeMasks) applyMask(work, maskCanvas);
-      else notes.push('maskIgnored');
+    try {
+      let work = canvas;
+      const maskCanvas: HTMLCanvasElement | undefined = layer.mask && layer.mask.canvas;
+      if (maskCanvas) {
+        if (settings.bakeMasks) applyMask(work, maskCanvas);
+        else notes.push('maskIgnored');
+      }
+      const plan = planEffects(layer.effects, settings.keepEffects);
+      let pad = 0;
+      if (plan.drop) {
+        const baked = bakeDropShadow(work, plan.drop);
+        work = baked.canvas;
+        pad = baked.pad;
+      }
+      if (plan.glow) {
+        const baked = bakeGlow(work, plan.glow);
+        work = baked.canvas;
+        pad += baked.pad;
+      }
+      if (plan.skipped) notes.push('effectsSkipped');
+      if (isText) notes.push('rasterized');
+      // Ограничиваем только текстуру. Размер и положение узла остаются в масштабе документа.
+      const targetWidth = Math.max(1, sx(work.width));
+      const targetHeight = Math.max(1, sx(work.height));
+      const oversized = Math.max(targetWidth, targetHeight) > maxImageSide;
+      const pngScale = oversized ? maxImageSide / Math.max(work.width, work.height) : scale;
+      const out = scaledCanvas(work, pngScale);
+      const png = await canvasToPngBytes(out);
+      if (oversized) reduced++;
+      layers.push({
+        ...base,
+        kind: 'image',
+        leaf: true,
+        blendMode,
+        notes,
+        png,
+        x: Math.max(0, base.x - sx(pad)),
+        y: Math.max(0, base.y - sx(pad)),
+        w: targetWidth,
+        h: targetHeight,
+        effects: plan.figma.length > 0 ? plan.figma : undefined,
+      });
+    } catch {
+      // Ошибка маски, эффекта или кодирования одного растра не блокирует соседей.
+      skipped++;
+      unsupported++;
     }
-    const plan = planEffects(layer.effects, settings.keepEffects);
-    let pad = 0;
-    if (plan.drop) {
-      const baked = bakeDropShadow(work, plan.drop);
-      work = baked.canvas;
-      pad = baked.pad;
-    }
-    if (plan.glow) {
-      const baked = bakeGlow(work, plan.glow);
-      work = baked.canvas;
-      pad += baked.pad;
-    }
-    if (plan.skipped) notes.push('effectsSkipped');
-    if (isText) notes.push('rasterized');
-    const out = scaledCanvas(work, scale);
-    const png = await canvasToPngBytes(out);
-    layers.push({
-      ...base,
-      kind: 'image',
-      leaf: true,
-      blendMode,
-      notes,
-      png,
-      x: Math.max(0, base.x - sx(pad)),
-      y: Math.max(0, base.y - sx(pad)),
-      w: Math.max(1, sx(work.width)),
-      h: Math.max(1, sx(work.height)),
-      effects: plan.figma.length > 0 ? plan.figma : undefined,
-    });
   };
   let i = 0;
   for (const child of psd.children ?? []) {
     await walk(child, null, i);
     i++;
   }
+  if (unsupported) warnings.push({ key: 'warn.unsupported', params: { count: unsupported } });
+  if (reduced) warnings.push({ key: 'warn.reduced', params: { count: reduced } });
   return {
     info: { name: file.name, width: psd.width, height: psd.height, layerCount, bytes: file.size, isPsb, preview },
     layers,

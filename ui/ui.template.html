@@ -8,7 +8,7 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">PSD Tool</div>
+    <div class="brand"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M2 7l10-5 10 5-10 5z" fill="currentColor" fill-opacity=".16"/><path d="M2 12l10 5 10-5M2 17l10 5 10-5"/></svg>PSD Tool</div>
     <button id="langBtn" class="ghost-btn" type="button">EN</button>
     <button id="closeBtn" class="ghost-btn" type="button" aria-label="Close">✕</button>
   </header>
@@ -22,7 +22,7 @@
   <main>
     <!-- ВКЛАДКА: ИМПОРТ -->
     <section id="panel-import" class="panel">
-      <div id="dropzone" class="dropzone">
+      <div id="dropzone" role="button" tabindex="0" class="dropzone">
         <input id="fileInput" type="file" accept=".psd,.psb" hidden />
         <div id="dropPreview" class="drop-preview hidden">
           <div class="drop-preview-left">
@@ -33,12 +33,12 @@
             </div>
           </div>
           <div class="drop-preview-right">
-            <div class="drop-icon">⇩</div>
+            <div class="drop-icon"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6"><path d="M12 15V3m-5 5 5-5 5 5M4 14v4q0 2 2 2h12q2 0 2-2v-4"/></svg></div>
             <p><span data-i18n="imp.drop1">Перетащите .psd / .psb сюда или</span> <strong data-i18n="imp.drop2">выберите файл</strong></p>
           </div>
         </div>
         <div class="drop-inner">
-          <div class="drop-icon">⇩</div>
+          <div class="drop-icon"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6"><path d="M12 15V3m-5 5 5-5 5 5M4 14v4q0 2 2 2h12q2 0 2-2v-4"/></svg></div>
           <p><span data-i18n="imp.drop1">Перетащите .psd / .psb сюда или</span> <strong data-i18n="imp.drop2">выберите файл</strong></p>
         </div>
       </div>
@@ -46,6 +46,7 @@
       <div id="fileCard" class="card hidden">
         <div id="fileName" class="file-name"></div>
         <div id="fileMeta" class="file-meta"></div>
+        <p id="fileSizeWarning" class="size-warning hidden" role="status"></p>
         <ul id="fileWarnings" class="warn-list hidden"></ul>
       </div>
 
@@ -73,17 +74,10 @@
               <option value="25">25%</option>
             </select>
           </label>
-          <label class="field">
-            <span data-i18n="imp.color">Цвет фона секции</span>
-            <select id="setSectionColor" class="color-select">
-              <option value="white" data-i18n="imp.colorWhite">Белый</option>
-              <option value="light" data-i18n="imp.colorLight">Светло-серый</option>
-              <option value="medium" data-i18n="imp.colorMedium">Серый</option>
-              <option value="dark" data-i18n="imp.colorDark">Тёмно-серый</option>
-              <option value="black" data-i18n="imp.colorBlack">Чёрный</option>
-            </select>
-          </label>
         </div>
+      </div>
+
+      <div class="card import-assets">
         <label class="check"><input id="setMakeAssets" type="checkbox" /> <span data-i18n="imp.assets">Создать секцию ассетов из слоёв</span></label>
         <div class="row">
           <label class="field">
@@ -98,6 +92,16 @@
             <input id="setAssetCompact" type="checkbox" /> <span data-i18n="imp.assetsCompact">Компактно</span>
           </label>
         </div>
+        <label class="field">
+          <span data-i18n="imp.color">Цвет фона секции</span>
+          <select id="setSectionColor" class="color-select">
+            <option value="white" data-i18n="imp.colorWhite">Белый</option>
+            <option value="light" data-i18n="imp.colorLight">Светло-серый</option>
+            <option value="medium" data-i18n="imp.colorMedium">Серый</option>
+            <option value="dark" data-i18n="imp.colorDark">Тёмно-серый</option>
+            <option value="black" data-i18n="imp.colorBlack">Чёрный</option>
+          </select>
+        </label>
       </div>
 
       <div class="card limits">
@@ -105,7 +109,7 @@
         <ul>
           <li data-i18n="lim.vectors">Векторные слои растеризуются.</li>
           <li data-i18n="lim.smart">Smart Objects растеризуются (эффекты запекаются).</li>
-          <li data-i18n="lim.adjust">Коррекционные слои прерывают импорт — уберите их или растеризируйте в Photoshop.</li>
+          <li data-i18n="lim.adjust">Коррекционные слои пропускаются. Цвета могут отличаться от оригинала.</li>
           <li data-i18n="lim.cmyk">Документы CMYK не поддерживаются.</li>
         </ul>
       </div>
@@ -132,8 +136,8 @@
     <section id="panel-export" class="panel hidden">
       <p class="hint" data-i18n="exp.hint">Выделите ровно один фрейм, группу или компонент на канвасе.</p>
       <div class="card">
-        <label class="check"><input id="exportTextAsText" type="checkbox" checked /> <span data-i18n="exp.textAsText">Экспортировать текст как текст</span></label>
-        <p class="hint" data-i18n="exp.textNote">Переносятся текст, шрифт, размер, цвет и выравнивание (шрифт должен быть установлен в системе; сложные эффекты и переносы строк могут отличаться).</p>
+        <label class="check"><input id="exportTextAsText" type="checkbox" /> <span data-i18n="exp.textAsText">Сохранить текст редактируемым</span></label>
+        <p class="hint" data-i18n="exp.textNote">По умолчанию текст растрируется. Для редактируемого текста используется ArialMT. После Update в Photoshop текст может измениться или исчезнуть.</p>
       </div>
       <button id="exportBtn" class="primary-btn" type="button" data-i18n="exp.run">Скачать PSD</button>
     </section>
@@ -175,7 +179,7 @@
       <div id="progressLabel" class="progress-label"></div>
       <div class="progress-track"><div id="progressBar" class="progress-bar"></div></div>
     </div>
-    <div id="status" class="status"></div>
+    <div id="status" role="status" aria-live="polite" class="status"></div>
   </footer>
 
   <script>/*UI_JS*/</script>

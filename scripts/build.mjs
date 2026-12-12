@@ -25,7 +25,9 @@ const UI_OPTS = {
 };
 
 function inlineUi(uiResult) {
-  let js = uiResult.outputFiles[0].text;
+  // Keep the browser UMD wrapper outside the ESM module graph.
+  const vendor = readFileSync('vendor/ag-psd.bundle.js', 'utf8');
+  let js = vendor + '\n;\n' + uiResult.outputFiles[0].text;
   js = js.replace(/<\/script/gi, '<\\/script');
   const css = readFileSync('ui/ui.css', 'utf8');
   const tpl = readFileSync('ui/ui.template.html', 'utf8');

@@ -19,9 +19,10 @@ figma.showUI(__html__, { width: 440, height: 680, themeColors: true });
 interface Session {
   ctx: ImportCtx | null;
   busy: boolean;
+  failed: boolean;
 }
 
-const session: Session = { ctx: null, busy: false };
+const session: Session = { ctx: null, busy: false, failed: false };
 
 function post(msg: Record<string, unknown>): void {
   figma.ui.postMessage(msg);
@@ -36,13 +37,23 @@ figma.ui.onmessage = (msg: { type: string; [key: string]: unknown }) => {
     .then(() => dispatch(msg))
     .catch((e: unknown) => {
       session.busy = false;
-      post({ type: 'error', message: e instanceof Error ? e.message : String(e) });
+      const importing = msg.type.startsWith('import');
+      if (importing) {
+        session.failed = true;
+        session.ctx = null;
+      }
+      const reason = e instanceof Error ? e.message : '';
+      const fallback = importing ? 'err.import' : msg.type.startsWith('assets') ? 'ast.failed' : 'err.export';
+      const message = ['err.emptyDoc', 'ast.empty'].includes(reason) ? reason : fallback;
+      post({ type: 'error', message });
     });
 };
 
 async function dispatch(msg: { type: string; [key: string]: unknown }): Promise<void> {
   switch (msg.type) {
     case 'importBegin': {
+      session.failed = false;
+      session.ctx = null;
       const settings = msg.settings as ImportSettings;
       session.ctx = createRootFrameForImport({
         settings,
@@ -56,7 +67,8 @@ async function dispatch(msg: { type: string; [key: string]: unknown }): Promise<
       break;
     }
     case 'importLayer': {
-      if (!session.ctx) throw new Error('import session missing');
+      if (session.failed) break;
+      if (!session.busy || !session.ctx) throw new Error('import session missing');
       await handleLayerPayload(session.ctx, msg.layer as LayerPayload);
       post({
         type: 'progress',
@@ -67,8 +79,10 @@ async function dispatch(msg: { type: string; [key: string]: unknown }): Promise<
       break;
     }
     case 'importEnd': {
-      if (!session.ctx) throw new Error('import session missing');
+      if (session.failed) break;
+      if (!session.busy || !session.ctx) throw new Error('import session missing');
       const report = finishImport(session.ctx);
+      report.skipped += Number(msg.skipped) || 0;
       session.busy = false;
       post({ type: 'importDone', report });
       break;
@@ -86,7 +100,14 @@ async function dispatch(msg: { type: string; [key: string]: unknown }): Promise<
     }
     case 'assetsFromSelection': {
       const sel = figma.currentPage.selection;
-      if (sel.length === 0) throw new Error('noSelection');
+      if (!sel.length) {
+        post({ type: 'error', message: 'ast.needSelection' });
+        break;
+      }
+      if (sel.some(n => !('clone' in n) || n.type === 'SECTION')) {
+        post({ type: 'error', message: 'ast.unsupported' });
+        break;
+      }
       const nodes: SceneNode[] = [...sel];
       // Секция ставится справа от выделения: source.x + source.width + 80, тот же y.
       const anchor = selectionAnchor(nodes);
@@ -100,8 +121,8 @@ async function dispatch(msg: { type: string; [key: string]: unknown }): Promise<
     }
     case 'exportStart': {
       const check = validateExportSelection();
-      if (!check.ok || !check.nodeName) {
-        post({ type: 'error', message: 'export:' + (check.reason ?? 'noSelection') });
+      if (!check.ok) {
+        post({ type: 'exportValidateResult', ...check, attempted: true });
         break;
       }
       const node = figma.currentPage.selection[0];

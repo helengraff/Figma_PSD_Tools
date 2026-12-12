@@ -1,7 +1,7 @@
 // Рендер карточки файла, отчёта и статусов в UI.
 import { Lang, translate } from './i18n';
-import { PsdFileInfo, WarnItem } from './psd-read';
-import { ImportReport } from '../types';
+import { LayerSize, PsdFileInfo, WarnItem } from './psd-read';
+import { ImportReport, ImportSettings } from '../types';
 import { formatMB } from './util';
 import { state } from './state';
 
@@ -46,6 +46,22 @@ function renderDropzonePreview(info: PsdFileInfo): void {
   $('dropPreviewSize').textContent = info.width + ' × ' + info.height + ' px';
 }
 
+export function renderSizeWarning(layers: LayerSize[], settings: ImportSettings, lang: Lang): void {
+  const box = $('fileSizeWarning');
+  const scale = settings.scalePct / 100;
+  const large = layers.filter(layer => {
+    if ((layer.hidden && !settings.importHidden) || (layer.text && settings.keepText)) return false;
+    const pad = layer.padding[settings.keepEffects ? 1 : 0];
+    return Math.round((layer.side + 2 * pad) * scale) > 4096;
+  });
+  box.classList.toggle('hidden', !large.length);
+  const names = large.slice(0, 3).map(({ name }) => name.length > 26 ? name.slice(0, 25) + '…' : name);
+  box.textContent = large.length ? translate(lang, 'warn.largeLayers', {
+    count: large.length, names: names.join(', ') + (large.length > names.length ? '…' : ''),
+  }) : '';
+  box.title = large.map(layer => layer.name).join('\n');
+}
+
 export function renderWarnings(warnings: WarnItem[], lang: Lang): void {
   const box = $('fileWarnings');
   box.innerHTML = '';
@@ -64,7 +80,10 @@ export function renderReport(report: ImportReport, lang: Lang, warnings: WarnIte
   $('repRasterized').textContent = String(report.rasterized);
   $('repConverted').textContent = String(report.converted);
   $('repSkipped').textContent = String(report.skipped);
-  renderList($('repWarnings'), warnings.map((w) => translate(lang, w.key, w.params)));
+  renderList($('repWarnings'), [
+    ...warnings.map(w => translate(lang, w.key, w.params)),
+    ...report.warnings.map(key => translate(lang, key)),
+  ]);
   const notes = report.notes.map((n) => {
     if (n.startsWith('fontFallback:')) {
       return translate(lang, 'note.fontFallback', { count: n.split(':')[1] });
@@ -105,18 +124,7 @@ export function setStatus(text: string): void {
   $('status').textContent = text;
 }
 
-// Покрашивает select в выбранный цвет с контрастным текстом (единый стиль для обоих color-селектов).
+// Цвет отмечен образцом, само поле наследует тему Figma.
 export function paintColorSelect(select: HTMLSelectElement, hex: string | null): void {
-  if (!hex) {
-    select.style.removeProperty('--sel-color');
-    select.style.removeProperty('--sel-fg');
-    return;
-  }
-  select.style.setProperty('--sel-color', hex);
-  const n = parseInt(hex.slice(1), 16);
-  const r = (n >> 16) & 255;
-  const g = (n >> 8) & 255;
-  const b = n & 255;
-  const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-  select.style.setProperty('--sel-fg', lum > 140 ? '#1e1e1e' : '#ffffff');
+  select.style.setProperty('--sel-color', hex || 'transparent');
 }

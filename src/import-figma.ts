@@ -49,13 +49,21 @@ export function createRootFrameForImport(msg: {
   docH: number;
   totalLayers: number;
 }): ImportCtx {
+  if (![msg.docW, msg.docH, msg.totalLayers].every(n => Number.isFinite(n) && n > 0)) {
+    throw new Error('err.emptyDoc');
+  }
   const root = figma.createFrame();
   root.name = msg.docName;
   // Корневой фрейм всегда прозрачный: figma.createFrame() по умолчанию
   // создаёт белую заливку, а applySectionColor её возвращала бы обратно.
   root.fills = [];
   root.clipsContent = true;
-  root.resize(Math.max(msg.docW, 1), Math.max(msg.docH, 1));
+  try {
+    root.resize(msg.docW, msg.docH);
+  } catch (error) {
+    root.remove();
+    throw error;
+  }
   // Центрируем импортированный документ в текущем вьюпорте Figma.
   // Координаты выставляются уже после итоговых width/height и больше нигде не перезаписываются.
   root.x = Math.round(figma.viewport.center.x - root.width / 2);
@@ -132,13 +140,24 @@ async function createTextNode(ctx: ImportCtx, layer: LayerPayload): Promise<Fram
   const textNode = figma.createText();
   textNode.fontName = font;
   textNode.characters = t && t.characters ? t.characters : ' ';
-  const size = t && t.fontSize && t.fontSize > 0 ? Math.round(t.fontSize) : 12;
+  const size = t && t.fontSize && t.fontSize > 0 ? t.fontSize : 12;
   textNode.fontSize = Math.min(Math.max(size, 1), 4096);
   if (t && t.color) textNode.fills = [{ type: 'SOLID', color: t.color }];
   if (t && (t.align === 'LEFT' || t.align === 'CENTER' || t.align === 'RIGHT' || t.align === 'JUSTIFIED')) {
     textNode.textAlignHorizontal = t.align;
   }
   textNode.name = layer.name;
+  textNode.textAutoResize = 'WIDTH_AND_HEIGHT';
+  // Измеряем глифы до добавления эффектов и обрезки родительским фреймом.
+  const ink = textNode.absoluteRenderBounds;
+  const box = textNode.absoluteBoundingBox;
+  const anchor = t?.align === 'RIGHT' ? 1 : t?.align === 'CENTER' ? 0.5 : 0;
+  const width = ink ? ink.width : textNode.width;
+  const height = ink ? ink.height : textNode.height;
+  const insetX = ink && box ? ink.x - box.x : 0;
+  const insetY = ink && box ? ink.y - box.y : 0;
+  const x = layer.x + (layer.w - width) * anchor - insetX;
+  const y = layer.y + (layer.h - height) / 2 - insetY;
   if (ctx.settings.frameMode === 'doc') {
     const wrapper = figma.createFrame();
     wrapper.name = layer.name;
@@ -147,17 +166,24 @@ async function createTextNode(ctx: ImportCtx, layer: LayerPayload): Promise<Fram
     wrapper.y = 0;
     wrapper.clipsContent = true;
     wrapper.fills = [];
-    textNode.x = layer.x;
-    textNode.y = layer.y;
     wrapper.appendChild(textNode);
+    textNode.x = x;
+    textNode.y = y;
     return wrapper;
   }
-  textNode.x = layer.x;
-  textNode.y = layer.y;
+  textNode.x = x;
+  textNode.y = y;
   return textNode;
 }
 
-function createImageNode(ctx: ImportCtx, layer: LayerPayload): FrameNode {
+function createImageNode(ctx: ImportCtx, layer: LayerPayload): FrameNode | null {
+  if (!layer.png?.byteLength) return null;
+  let img: Image;
+  try {
+    img = figma.createImage(layer.png);
+  } catch {
+    return null;
+  }
   const frame = figma.createFrame();
   frame.name = layer.name;
   frame.clipsContent = true;
@@ -171,19 +197,16 @@ function createImageNode(ctx: ImportCtx, layer: LayerPayload): FrameNode {
     frame.x = layer.x;
     frame.y = layer.y;
   }
-  if (layer.png && layer.png.byteLength > 0) {
-    const img = figma.createImage(layer.png);
-    const paint: ImagePaint = { type: 'IMAGE', imageHash: img.hash, scaleMode: 'FILL' };
-    if (ctx.settings.frameMode === 'doc') {
-      const rect = figma.createRectangle();
-      rect.resize(Math.max(layer.w, 1), Math.max(layer.h, 1));
-      rect.x = layer.x;
-      rect.y = layer.y;
-      rect.fills = [paint];
-      frame.appendChild(rect);
-    } else {
-      frame.fills = [paint];
-    }
+  const paint: ImagePaint = { type: 'IMAGE', imageHash: img.hash, scaleMode: 'FILL' };
+  if (ctx.settings.frameMode === 'doc') {
+    const rect = figma.createRectangle();
+    rect.resize(Math.max(layer.w, 1), Math.max(layer.h, 1));
+    rect.x = layer.x;
+    rect.y = layer.y;
+    rect.fills = [paint];
+    frame.appendChild(rect);
+  } else {
+    frame.fills = [paint];
   }
   return frame;
 }
@@ -223,7 +246,14 @@ export async function handleLayerPayload(ctx: ImportCtx, layer: LayerPayload): P
   if (layer.kind === 'text' && layer.text) {
     node = await createTextNode(ctx, layer);
   } else {
-    node = createImageNode(ctx, layer);
+    const imageNode = createImageNode(ctx, layer);
+    if (!imageNode) {
+      ctx.report.skipped++;
+      if (!ctx.report.warnings.includes('warn.image')) ctx.report.warnings.push('warn.image');
+      ctx.done++;
+      return;
+    }
+    node = imageNode;
   }
   node.opacity = Math.min(Math.max(layer.opacity, 0), 1);
   try {

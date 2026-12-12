@@ -220,42 +220,41 @@ export function createAssetsSection(
   nodes: SceneNode[],
   anchor: AnchorBox | null,
 ): AssetsResult {
-  const items = resolveAssetItems(nodes).filter((n) => n.visible);
+  const items = resolveAssetItems(nodes.filter(n => n.visible)).filter(n =>
+    n.visible && (n.type !== 'GROUP' || n.children.some(child => child.visible)));
+  if (!items.length) throw new Error('ast.empty');
   const section = figma.createSection();
-  section.name = ASSETS_SECTION_NAME;
-  applySectionColor(section, options.sectionColor);
-  if (items.length === 0) {
-    section.resize(200, 200);
+  try {
+    section.name = ASSETS_SECTION_NAME;
+    applySectionColor(section, options.sectionColor);
+    const placed =
+      options.layout === 'grid' ? layoutGrid(items, options) : layoutCompact(items, options);
+    let maxX = 1;
+    let maxY = 1;
+    // В compact-режиме секция строго по границам элементов + внешний отступ gap.
+    // В grid-режиме добавляем SECTION_PADDING сразу, чтобы resize не менял координаты детей.
+    const pad = options.layout === 'compact' ? Math.max(0, options.gap) : SECTION_PADDING;
+    for (const p of placed) {
+      const clone = p.node.clone();
+      clone.visible = true;
+      section.appendChild(clone);
+      // Координаты задаём после appendChild и не трогаем их дальше —
+      // resize секции не перемещает детей, перезаписи в (0,0) нет.
+      // Clamp к 0: координаты внутри секции не могут быть отрицательными.
+      clone.x = Math.max(0, Math.round(p.x));
+      clone.y = Math.max(0, Math.round(p.y));
+      maxX = Math.max(maxX, p.x + p.node.width);
+      maxY = Math.max(maxY, p.y + p.node.height);
+    }
+    section.resize(maxX + pad, maxY + pad);
+    // Секция ставится справа от источника: source.x + source.width + 80, тот же y.
     if (anchor) {
       section.x = Math.round(anchor.x + anchor.width + SECTION_PADDING);
       section.y = Math.round(anchor.y);
     }
-    return { section, count: 0 };
+    return { section, count: items.length };
+  } catch (error) {
+    section.remove();
+    throw error;
   }
-  const placed =
-    options.layout === 'grid' ? layoutGrid(items, options) : layoutCompact(items, options);
-  let maxX = 1;
-  let maxY = 1;
-  // В compact-режиме секция строго по границам элементов + внешний отступ gap.
-  // В grid-режиме добавляем SECTION_PADDING сразу, чтобы resize не менял координаты детей.
-  const pad = options.layout === 'compact' ? Math.max(0, options.gap) : SECTION_PADDING;
-  for (const p of placed) {
-    const clone = p.node.clone();
-    clone.visible = true;
-    section.appendChild(clone);
-    // Координаты задаём после appendChild и не трогаем их дальше —
-    // resize секции не перемещает детей, перезаписи в (0,0) нет.
-    // Clamp к 0: координаты внутри секции не могут быть отрицательными.
-    clone.x = Math.max(0, Math.round(p.x));
-    clone.y = Math.max(0, Math.round(p.y));
-    maxX = Math.max(maxX, p.x + p.node.width);
-    maxY = Math.max(maxY, p.y + p.node.height);
-  }
-  section.resize(maxX + pad, maxY + pad);
-  // Секция ставится справа от источника: source.x + source.width + 80, тот же y.
-  if (anchor) {
-    section.x = Math.round(anchor.x + anchor.width + SECTION_PADDING);
-    section.y = Math.round(anchor.y);
-  }
-  return { section, count: items.length };
 }

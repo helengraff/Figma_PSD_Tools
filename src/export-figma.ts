@@ -7,6 +7,7 @@ const EXPORT_TYPES: string[] = ['FRAME', 'GROUP', 'COMPONENT', 'INSTANCE'];
 export interface ExportValidation {
   ok: boolean;
   reason?: string;
+  count?: number;
   nodeName?: string;
   nodeType?: string;
   width?: number;
@@ -16,10 +17,18 @@ export interface ExportValidation {
 export function validateExportSelection(): ExportValidation {
   const sel = figma.currentPage.selection;
   if (sel.length === 0) return { ok: false, reason: 'noSelection' };
-  if (sel.length > 1) return { ok: false, reason: 'multiSelection' };
+  if (sel.length > 1) return { ok: false, reason: 'multi', count: sel.length };
   const node = sel[0];
   if (EXPORT_TYPES.indexOf(node.type) === -1) {
     return { ok: false, reason: 'badType', nodeType: node.type };
+  }
+  if (!node.visible || !hasChildren(node) ||
+      (!node.children.some(child => child.visible) && !visibleFillsOf(node).length)) {
+    return { ok: false, reason: 'empty' };
+  }
+  if (!node.absoluteBoundingBox || node.width < 1 || node.height < 1 ||
+      node.width > 30000 || node.height > 30000) {
+    return { ok: false, reason: 'size' };
   }
   return { ok: true, nodeName: node.name, nodeType: node.type, width: node.width, height: node.height };
 }
@@ -52,6 +61,7 @@ function canExportAsText(node: TextNode): boolean {
   const rangeFills = node.getRangeFills(0, node.characters.length);
   return (
     node.fontName !== figma.mixed &&
+    node.fontSize !== figma.mixed &&
     node.characters.trim().length > 0 &&
     effectsOf(node).length === 0 &&
     rangeFills !== figma.mixed &&
@@ -102,8 +112,8 @@ function visibleFillsOf(node: SceneNode): Paint[] {
 }
 
 /** exportAsync рендерит ноду с учётом absoluteRenderBounds (тени/эффекты включительно). */
-async function exportPng(node: SceneNode): Promise<Uint8Array> {
-  const raw = await node.exportAsync({ format: 'PNG', constraint: { type: 'SCALE', value: 1 } });
+async function exportPng(node: SceneNode, useAbsoluteBounds = false): Promise<Uint8Array> {
+  const raw = await node.exportAsync({ format: 'PNG', useAbsoluteBounds, constraint: { type: 'SCALE', value: 1 } });
   // exportAsync обязан вернуть Uint8Array, но на всякий случай нормализуем:
   // UI ожидает именно Uint8Array при разборе payload (иначе .buffer/.slice падает).
   return raw instanceof Uint8Array ? raw : new Uint8Array(raw as unknown as ArrayBuffer);
@@ -128,6 +138,8 @@ export async function collectExportPayload(root: SceneNode, options: ExportOptio
   // (размер документа задаётся как root.width/root.height).
   const rootBox = root.absoluteBoundingBox;
   if (!rootBox) throw new Error('У корневого контейнера нет абсолютных границ');
+  // Figma композитит маски, эффекты и вложенные группы в границах документа.
+  const compositePng = await exportPng(root, true);
   const nodes = await collectChildren(root as SceneNode & ChildrenMixin, options, rootBox);
   // Если у самого root есть видимая заливка - она становится нижним слоем документа.
   if (visibleFillsOf(root).length > 0) {
@@ -140,13 +152,14 @@ export async function collectExportPayload(root: SceneNode, options: ExportOptio
       h: Math.round(rootBox.height),
       opacity: 'opacity' in root ? (root as FrameNode).opacity : 1,
       blendMode: 'blendMode' in root ? figmaBlendToPsd((root as FrameNode).blendMode) : 'normal',
-      png: await exportPng(root),
+      png: compositePng,
     });
   }
   return {
     frameName: root.name,
     width: Number.isFinite(root.width) ? Math.round(root.width) : 1,
     height: Number.isFinite(root.height) ? Math.round(root.height) : 1,
+    compositePng,
     nodes,
   };
 }

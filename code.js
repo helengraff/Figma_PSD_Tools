@@ -36,11 +36,19 @@
     }
   }
   function createRootFrameForImport(msg) {
+    if (![msg.docW, msg.docH, msg.totalLayers].every((n) => Number.isFinite(n) && n > 0)) {
+      throw new Error("err.emptyDoc");
+    }
     const root = figma.createFrame();
     root.name = msg.docName;
     root.fills = [];
     root.clipsContent = true;
-    root.resize(Math.max(msg.docW, 1), Math.max(msg.docH, 1));
+    try {
+      root.resize(msg.docW, msg.docH);
+    } catch (error) {
+      root.remove();
+      throw error;
+    }
     root.x = Math.round(figma.viewport.center.x - root.width / 2);
     root.y = Math.round(figma.viewport.center.y - root.height / 2);
     return {
@@ -102,13 +110,23 @@
     const textNode = figma.createText();
     textNode.fontName = font;
     textNode.characters = t && t.characters ? t.characters : " ";
-    const size = t && t.fontSize && t.fontSize > 0 ? Math.round(t.fontSize) : 12;
+    const size = t && t.fontSize && t.fontSize > 0 ? t.fontSize : 12;
     textNode.fontSize = Math.min(Math.max(size, 1), 4096);
     if (t && t.color) textNode.fills = [{ type: "SOLID", color: t.color }];
     if (t && (t.align === "LEFT" || t.align === "CENTER" || t.align === "RIGHT" || t.align === "JUSTIFIED")) {
       textNode.textAlignHorizontal = t.align;
     }
     textNode.name = layer.name;
+    textNode.textAutoResize = "WIDTH_AND_HEIGHT";
+    const ink = textNode.absoluteRenderBounds;
+    const box = textNode.absoluteBoundingBox;
+    const anchor = (t == null ? void 0 : t.align) === "RIGHT" ? 1 : (t == null ? void 0 : t.align) === "CENTER" ? 0.5 : 0;
+    const width = ink ? ink.width : textNode.width;
+    const height = ink ? ink.height : textNode.height;
+    const insetX = ink && box ? ink.x - box.x : 0;
+    const insetY = ink && box ? ink.y - box.y : 0;
+    const x = layer.x + (layer.w - width) * anchor - insetX;
+    const y = layer.y + (layer.h - height) / 2 - insetY;
     if (ctx.settings.frameMode === "doc") {
       const wrapper = figma.createFrame();
       wrapper.name = layer.name;
@@ -117,16 +135,24 @@
       wrapper.y = 0;
       wrapper.clipsContent = true;
       wrapper.fills = [];
-      textNode.x = layer.x;
-      textNode.y = layer.y;
       wrapper.appendChild(textNode);
+      textNode.x = x;
+      textNode.y = y;
       return wrapper;
     }
-    textNode.x = layer.x;
-    textNode.y = layer.y;
+    textNode.x = x;
+    textNode.y = y;
     return textNode;
   }
   function createImageNode(ctx, layer) {
+    var _a;
+    if (!((_a = layer.png) == null ? void 0 : _a.byteLength)) return null;
+    let img;
+    try {
+      img = figma.createImage(layer.png);
+    } catch (e) {
+      return null;
+    }
     const frame = figma.createFrame();
     frame.name = layer.name;
     frame.clipsContent = true;
@@ -140,19 +166,16 @@
       frame.x = layer.x;
       frame.y = layer.y;
     }
-    if (layer.png && layer.png.byteLength > 0) {
-      const img = figma.createImage(layer.png);
-      const paint = { type: "IMAGE", imageHash: img.hash, scaleMode: "FILL" };
-      if (ctx.settings.frameMode === "doc") {
-        const rect = figma.createRectangle();
-        rect.resize(Math.max(layer.w, 1), Math.max(layer.h, 1));
-        rect.x = layer.x;
-        rect.y = layer.y;
-        rect.fills = [paint];
-        frame.appendChild(rect);
-      } else {
-        frame.fills = [paint];
-      }
+    const paint = { type: "IMAGE", imageHash: img.hash, scaleMode: "FILL" };
+    if (ctx.settings.frameMode === "doc") {
+      const rect = figma.createRectangle();
+      rect.resize(Math.max(layer.w, 1), Math.max(layer.h, 1));
+      rect.x = layer.x;
+      rect.y = layer.y;
+      rect.fills = [paint];
+      frame.appendChild(rect);
+    } else {
+      frame.fills = [paint];
     }
     return frame;
   }
@@ -188,7 +211,14 @@
     if (layer.kind === "text" && layer.text) {
       node = await createTextNode(ctx, layer);
     } else {
-      node = createImageNode(ctx, layer);
+      const imageNode = createImageNode(ctx, layer);
+      if (!imageNode) {
+        ctx.report.skipped++;
+        if (!ctx.report.warnings.includes("warn.image")) ctx.report.warnings.push("warn.image");
+        ctx.done++;
+        return;
+      }
+      node = imageNode;
     }
     node.opacity = Math.min(Math.max(layer.opacity, 0), 1);
     try {
@@ -267,10 +297,16 @@
   function validateExportSelection() {
     const sel = figma.currentPage.selection;
     if (sel.length === 0) return { ok: false, reason: "noSelection" };
-    if (sel.length > 1) return { ok: false, reason: "multiSelection" };
+    if (sel.length > 1) return { ok: false, reason: "multi", count: sel.length };
     const node = sel[0];
     if (EXPORT_TYPES.indexOf(node.type) === -1) {
       return { ok: false, reason: "badType", nodeType: node.type };
+    }
+    if (!node.visible || !hasChildren(node) || !node.children.some((child) => child.visible) && !visibleFillsOf(node).length) {
+      return { ok: false, reason: "empty" };
+    }
+    if (!node.absoluteBoundingBox || node.width < 1 || node.height < 1 || node.width > 3e4 || node.height > 3e4) {
+      return { ok: false, reason: "size" };
     }
     return { ok: true, nodeName: node.name, nodeType: node.type, width: node.width, height: node.height };
   }
@@ -290,7 +326,7 @@
   }
   function canExportAsText(node) {
     const rangeFills = node.getRangeFills(0, node.characters.length);
-    return node.fontName !== figma.mixed && node.characters.trim().length > 0 && effectsOf(node).length === 0 && rangeFills !== figma.mixed && rangeFills.length === 1;
+    return node.fontName !== figma.mixed && node.fontSize !== figma.mixed && node.characters.trim().length > 0 && effectsOf(node).length === 0 && rangeFills !== figma.mixed && rangeFills.length === 1;
   }
   function postscriptNameOf(font) {
     const withPs = font;
@@ -324,8 +360,8 @@
   function visibleFillsOf(node) {
     return fillsOf(node).filter((f) => f.visible !== false);
   }
-  async function exportPng(node) {
-    const raw = await node.exportAsync({ format: "PNG", constraint: { type: "SCALE", value: 1 } });
+  async function exportPng(node, useAbsoluteBounds = false) {
+    const raw = await node.exportAsync({ format: "PNG", useAbsoluteBounds, constraint: { type: "SCALE", value: 1 } });
     return raw instanceof Uint8Array ? raw : new Uint8Array(raw);
   }
   function renderBoxOf(node) {
@@ -339,6 +375,7 @@
   async function collectExportPayload(root, options) {
     const rootBox = root.absoluteBoundingBox;
     if (!rootBox) throw new Error("\u0423 \u043A\u043E\u0440\u043D\u0435\u0432\u043E\u0433\u043E \u043A\u043E\u043D\u0442\u0435\u0439\u043D\u0435\u0440\u0430 \u043D\u0435\u0442 \u0430\u0431\u0441\u043E\u043B\u044E\u0442\u043D\u044B\u0445 \u0433\u0440\u0430\u043D\u0438\u0446");
+    const compositePng = await exportPng(root, true);
     const nodes = await collectChildren(root, options, rootBox);
     if (visibleFillsOf(root).length > 0) {
       nodes.unshift({
@@ -350,13 +387,14 @@
         h: Math.round(rootBox.height),
         opacity: "opacity" in root ? root.opacity : 1,
         blendMode: "blendMode" in root ? figmaBlendToPsd(root.blendMode) : "normal",
-        png: await exportPng(root)
+        png: compositePng
       });
     }
     return {
       frameName: root.name,
       width: Number.isFinite(root.width) ? Math.round(root.width) : 1,
       height: Number.isFinite(root.height) ? Math.round(root.height) : 1,
+      compositePng,
       nodes
     };
   }
@@ -536,42 +574,40 @@
     return { x: minX, y: minY, width: maxX - minX };
   }
   function createAssetsSection(options, nodes, anchor) {
-    const items = resolveAssetItems(nodes).filter((n) => n.visible);
+    const items = resolveAssetItems(nodes.filter((n) => n.visible)).filter((n) => n.visible && (n.type !== "GROUP" || n.children.some((child) => child.visible)));
+    if (!items.length) throw new Error("ast.empty");
     const section = figma.createSection();
-    section.name = ASSETS_SECTION_NAME;
-    applySectionColor(section, options.sectionColor);
-    if (items.length === 0) {
-      section.resize(200, 200);
+    try {
+      section.name = ASSETS_SECTION_NAME;
+      applySectionColor(section, options.sectionColor);
+      const placed = options.layout === "grid" ? layoutGrid(items, options) : layoutCompact(items, options);
+      let maxX = 1;
+      let maxY = 1;
+      const pad = options.layout === "compact" ? Math.max(0, options.gap) : SECTION_PADDING;
+      for (const p of placed) {
+        const clone = p.node.clone();
+        clone.visible = true;
+        section.appendChild(clone);
+        clone.x = Math.max(0, Math.round(p.x));
+        clone.y = Math.max(0, Math.round(p.y));
+        maxX = Math.max(maxX, p.x + p.node.width);
+        maxY = Math.max(maxY, p.y + p.node.height);
+      }
+      section.resize(maxX + pad, maxY + pad);
       if (anchor) {
         section.x = Math.round(anchor.x + anchor.width + SECTION_PADDING);
         section.y = Math.round(anchor.y);
       }
-      return { section, count: 0 };
+      return { section, count: items.length };
+    } catch (error) {
+      section.remove();
+      throw error;
     }
-    const placed = options.layout === "grid" ? layoutGrid(items, options) : layoutCompact(items, options);
-    let maxX = 1;
-    let maxY = 1;
-    const pad = options.layout === "compact" ? Math.max(0, options.gap) : SECTION_PADDING;
-    for (const p of placed) {
-      const clone = p.node.clone();
-      clone.visible = true;
-      section.appendChild(clone);
-      clone.x = Math.max(0, Math.round(p.x));
-      clone.y = Math.max(0, Math.round(p.y));
-      maxX = Math.max(maxX, p.x + p.node.width);
-      maxY = Math.max(maxY, p.y + p.node.height);
-    }
-    section.resize(maxX + pad, maxY + pad);
-    if (anchor) {
-      section.x = Math.round(anchor.x + anchor.width + SECTION_PADDING);
-      section.y = Math.round(anchor.y);
-    }
-    return { section, count: items.length };
   }
 
   // src/main.ts
   figma.showUI(__html__, { width: 440, height: 680, themeColors: true });
-  var session = { ctx: null, busy: false };
+  var session = { ctx: null, busy: false, failed: false };
   function post(msg) {
     figma.ui.postMessage(msg);
   }
@@ -579,13 +615,22 @@
   figma.ui.onmessage = (msg) => {
     queue = queue.then(() => dispatch(msg)).catch((e) => {
       session.busy = false;
-      post({ type: "error", message: e instanceof Error ? e.message : String(e) });
+      const importing = msg.type.startsWith("import");
+      if (importing) {
+        session.failed = true;
+        session.ctx = null;
+      }
+      const reason = e instanceof Error ? e.message : "";
+      const fallback = importing ? "err.import" : msg.type.startsWith("assets") ? "ast.failed" : "err.export";
+      const message = ["err.emptyDoc", "ast.empty"].includes(reason) ? reason : fallback;
+      post({ type: "error", message });
     });
   };
   async function dispatch(msg) {
-    var _a;
     switch (msg.type) {
       case "importBegin": {
+        session.failed = false;
+        session.ctx = null;
         const settings = msg.settings;
         session.ctx = createRootFrameForImport({
           settings,
@@ -599,7 +644,8 @@
         break;
       }
       case "importLayer": {
-        if (!session.ctx) throw new Error("import session missing");
+        if (session.failed) break;
+        if (!session.busy || !session.ctx) throw new Error("import session missing");
         await handleLayerPayload(session.ctx, msg.layer);
         post({
           type: "progress",
@@ -610,8 +656,10 @@
         break;
       }
       case "importEnd": {
-        if (!session.ctx) throw new Error("import session missing");
+        if (session.failed) break;
+        if (!session.busy || !session.ctx) throw new Error("import session missing");
         const report = finishImport(session.ctx);
+        report.skipped += Number(msg.skipped) || 0;
         session.busy = false;
         post({ type: "importDone", report });
         break;
@@ -626,7 +674,14 @@
       }
       case "assetsFromSelection": {
         const sel = figma.currentPage.selection;
-        if (sel.length === 0) throw new Error("noSelection");
+        if (!sel.length) {
+          post({ type: "error", message: "ast.needSelection" });
+          break;
+        }
+        if (sel.some((n) => !("clone" in n) || n.type === "SECTION")) {
+          post({ type: "error", message: "ast.unsupported" });
+          break;
+        }
         const nodes = [...sel];
         const anchor = selectionAnchor(nodes);
         const { section, count } = createAssetsSection(msg.options, nodes, anchor);
@@ -639,8 +694,8 @@
       }
       case "exportStart": {
         const check = validateExportSelection();
-        if (!check.ok || !check.nodeName) {
-          post({ type: "error", message: "export:" + ((_a = check.reason) != null ? _a : "noSelection") });
+        if (!check.ok) {
+          post(__spreadProps(__spreadValues({ type: "exportValidateResult" }, check), { attempted: true }));
           break;
         }
         const node = figma.currentPage.selection[0];

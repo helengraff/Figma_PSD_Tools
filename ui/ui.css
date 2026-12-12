@@ -8,7 +8,10 @@
   --accent: var(--figma-color-bg-brand, #0d99ff);
   --accent-hover: var(--figma-color-bg-brand-hover, #0b85e0);
   --danger: var(--figma-color-text-danger, #d43a2f);
-  --radius: 8px;
+  --radius: 10px;
+  --brand-text: var(--figma-color-text-brand, #0875be);
+  --selected: var(--figma-color-bg-selected, #e6f4ff);
+  --on-brand: var(--figma-color-text-onbrand, #fff);
 }
 
 * { box-sizing: border-box; }
@@ -82,12 +85,14 @@ body {
 .tab-btn:hover { color: var(--text); }
 
 .tab-btn.active {
-  color: var(--accent);
+  color: var(--brand-text);
   border-bottom-color: var(--accent);
 }
 
 /* ── Контент ── */
 main {
+  background: var(--bg-secondary);
+  min-height: 0;
   flex: 1;
   overflow-y: auto;
   padding: 12px;
@@ -108,7 +113,7 @@ main {
 }
 
 .card {
-  background: var(--bg-secondary);
+  background: var(--bg);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 12px;
@@ -132,7 +137,8 @@ main {
 
 /* ── Dropzone ── */
 .dropzone {
-  border: 2px dashed var(--border);
+  border: 1px dashed var(--figma-color-border-brand, var(--accent));
+  background: var(--bg);
   border-radius: var(--radius);
   padding: 22px 12px;
   text-align: center;
@@ -143,11 +149,21 @@ main {
 
 .dropzone:hover, .dropzone.drag {
   border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg));
 }
 
 .drop-inner p { margin: 0; }
-.drop-icon { font-size: 20px; margin-bottom: 4px; }
+.drop-icon {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  margin: 0 auto 8px;
+  border-radius: 12px;
+  background: var(--selected);
+  color: var(--brand-text);
+}
+.dropzone strong { color: var(--brand-text); font-weight: 600; }
 
 /* Двухколоночный dropzone после загрузки PSD */
 .dropzone.dropzone-split { padding: 10px; }
@@ -174,10 +190,7 @@ main {
   object-fit: contain;
   border-radius: calc(var(--radius) / 1.5);
   /* Тёмный фон с шахматкой для прозрачных пикселей */
-  background:
-    linear-gradient(45deg, #2a2a2a 25%, transparent 25%, transparent 75%, #2a2a2a 75%) 0 0 / 16px 16px,
-    linear-gradient(45deg, #2a2a2a 25%, #1c1c1c 25%, #1c1c1c 75%, #2a2a2a 75%) 8px 8px / 16px 16px,
-    #1c1c1c;
+  background: repeating-conic-gradient(var(--border) 0 25%, var(--bg) 0 50%) 0 0 / 14px 14px;
 }
 .drop-preview-meta { text-align: center; min-width: 0; width: 100%; }
 .drop-preview-name {
@@ -254,13 +267,14 @@ select:focus, input[type="number"]:focus {
   border-color: var(--accent);
 }
 
-/* Единый стиль для обоих выпадающих списков выбора цвета секции.
-   --sel-color / --sel-fg выставляются из JS (paintColorSelect) при выборе настройки. */
-.color-select {
-  background: var(--sel-color, var(--bg));
-  color: var(--sel-fg, var(--text));
-  transition: background 0.15s ease, color 0.15s ease;
+.size-warning {
+  margin: 0;
+  color: var(--figma-color-text-warning, #945600);
+  font-size: 11px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
+.figma-dark .size-warning { color: var(--figma-color-text-warning, #ffc568); }
 
 .check {
   display: flex;
@@ -303,7 +317,7 @@ select:focus, input[type="number"]:focus {
   border: none;
   border-radius: var(--radius);
   background: var(--accent);
-  color: #fff;
+  color: var(--on-brand);
   font-size: 13px;
   font-weight: 700;
   font-family: inherit;
@@ -386,4 +400,74 @@ select:focus, input[type="number"]:focus {
   color: var(--text-secondary);
   min-height: 16px;
   word-break: break-word;
+}
+.figma-dark { color-scheme: dark; }
+button { font-family: inherit; }
+.brand { display: flex; align-items: center; gap: 8px; }
+.brand svg { color: var(--brand-text); }
+.tabs { padding-top: 0; }
+.tab-btn { border-radius: 6px 6px 0 0; transition: background .15s, color .15s; }
+.tab-btn:hover, .check:hover { background: var(--figma-color-bg-hover, var(--bg-secondary)); }
+.card { gap: 10px; padding: 14px; box-shadow: 0 1px 2px #00000008; }
+.import-assets > .check { font-weight: 600; }
+.card-title { font-weight: 600; font-size: 13px; }
+.check { margin: -2px -4px; padding: 2px 4px; border-radius: 5px; transition: background .15s; }
+.check-inline { margin-block: 0; }
+.check input {
+  appearance: none;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-inline: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--figma-color-border-strong, var(--text-secondary));
+  background: var(--bg);
+  border-radius: 4px;
+  cursor: pointer;
+  transition: background .12s, border-color .12s;
+}
+.check input:checked { background: var(--accent); border-color: var(--accent); }
+.check input:checked::after {
+  content: "";
+  width: 7px;
+  height: 3px;
+  border: solid var(--on-brand);
+  border-width: 0 0 2px 2px;
+  transform: translateY(-1px) rotate(-45deg);
+}
+select, input[type="number"] {
+  height: 32px;
+  transition: border-color .15s, background-color .15s;
+}
+select { appearance: none; padding-right: 24px; cursor: pointer; }
+.field:has(select) { position: relative; }
+.field:has(select)::after {
+  content: "";
+  position: absolute;
+  right: 11px;
+  bottom: 14px;
+  width: 5px;
+  height: 5px;
+  border: solid var(--text-secondary);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+select.color-select {
+  padding-left: 30px;
+  background-image: radial-gradient(circle, var(--sel-color) 5px, var(--text-secondary) 5.5px, transparent 6.5px);
+  background-position: 8px center;
+  background-size: 14px 14px;
+  background-repeat: no-repeat;
+}
+select:hover, input[type="number"]:hover, .check:hover input { border-color: var(--accent); }
+button:focus-visible, .dropzone:focus-visible, input:focus-visible, select:focus-visible {
+  outline: 2px solid var(--figma-color-border-selected, var(--accent));
+  outline-offset: 2px;
+}
+.footer { max-height: 26vh; overflow: auto; }
+.status.error { color: var(--danger); }
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
 }

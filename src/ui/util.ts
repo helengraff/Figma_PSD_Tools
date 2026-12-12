@@ -18,10 +18,10 @@ export function scaledCanvas(src: HTMLCanvasElement, scale: number): HTMLCanvasE
   out.width = Math.max(1, Math.round(src.width * scale));
   out.height = Math.max(1, Math.round(src.height * scale));
   const ctx = out.getContext('2d');
-  if (ctx) {
-    ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(src, 0, 0, out.width, out.height);
-  }
+  if (!ctx) throw new Error('Canvas unavailable');
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(src, 0, 0, out.width, out.height);
   return out;
 }
 

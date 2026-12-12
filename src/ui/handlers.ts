@@ -1,12 +1,13 @@
 // Обработчики сообщений и инициализация UI (точка входа UI-бандла).
 import { state } from './state';
-import { PsdReadError, WarnItem, readPsdFull, readPsdStructure } from './psd-read';
+import { LayerSize, PsdReadError, WarnItem, readPsdFull, readPsdStructure } from './psd-read';
 import { buildAndDownloadPsd } from './psd-write';
 import { ExportPayload } from '../types';
 import {
   $,
   paintColorSelect,
   renderFileCard,
+  renderSizeWarning,
   renderReport,
   renderWarnings,
   setProgress,
@@ -24,11 +25,25 @@ import {
   t,
 } from './main';
 
+let layerSizes: LayerSize[] = [];
+
+function refreshSizeWarning(): void {
+  renderSizeWarning(layerSizes, readSettings(), state.lang);
+}
+
 async function onFile(file: File): Promise<void> {
   if (state.busy) {
     setStatusKey('status.busy');
     return;
   }
+  $('dropzone').classList.remove('dropzone-split');
+  $('dropPreview').classList.add('hidden');
+  $('dropPreviewImg').removeAttribute('src');
+  $('fileCard').classList.add('hidden');
+  layerSizes = [];
+  refreshSizeWarning();
+  renderWarnings([], state.lang);
+  setStatusKey('status.idle');
   if (!/\.(psd|psb)$/i.test(file.name)) {
     state.currentFile = null;
     setBusy(false);
@@ -47,14 +62,8 @@ async function onFile(file: File): Promise<void> {
       setStatusKey('err.cmyk');
       return;
     }
-    if (st.adjustmentNames.length > 0) {
-      state.currentFile = null;
-      setProgress(null, '');
-      setBusy(false);
-      setStatusKey('err.adjust', { names: st.adjustmentNames.join(', ') });
-      return;
-    }
     const warnings: WarnItem[] = [];
+    if (st.adjustmentNames.length) warnings.push({ key: 'lim.adjust' });
     if (st.bitsPerChannel !== 8) warnings.push({ key: 'warn.bitDepth', params: { bits: st.bitsPerChannel } });
     if (st.isPsb) warnings.push({ key: 'warn.psb' });
     if (file.size > 300 * 1024 * 1024) warnings.push({ key: 'warn.bigFile' });
@@ -64,6 +73,8 @@ async function onFile(file: File): Promise<void> {
       { name: file.name, width: st.width, height: st.height, layerCount: st.layerCount, bytes: file.size, isPsb: st.isPsb, preview: st.preview },
       state.lang,
     );
+    layerSizes = st.layerSizes;
+    refreshSizeWarning();
     renderWarnings(warnings, state.lang);
     setProgress(null, '');
     setBusy(false);
@@ -71,7 +82,8 @@ async function onFile(file: File): Promise<void> {
     state.currentFile = null;
     setProgress(null, '');
     setBusy(false);
-    setStatus(e instanceof PsdReadError ? t(e.key, e.params) : String(e));
+    if (e instanceof PsdReadError) setStatusKey(e.key, e.params);
+    else setStatusKey('err.read');
   }
 }
 
@@ -85,6 +97,13 @@ async function onImport(): Promise<void> {
     const scale = settings.scalePct / 100;
     const result = await readPsdFull(state.currentFile, settings, (phase) => setProgress(null, t(phase)));
     state.lastWarnings = result.warnings;
+    if (!result.layers.length) {
+      renderWarnings(result.warnings, state.lang);
+      setBusy(false);
+      setProgress(null, '');
+      setStatusKey('err.emptyDoc');
+      return;
+    }
     setProgress(0, t('prog.import'));
     post({
       type: 'importBegin',
@@ -99,7 +118,8 @@ async function onImport(): Promise<void> {
   } catch (e) {
     setBusy(false);
     setProgress(null, '');
-    setStatus(e instanceof PsdReadError ? t(e.key, e.params) : String(e));
+    if (e instanceof PsdReadError) setStatusKey(e.key, e.params);
+    else setStatusKey('err.read');
   }
 }
 
@@ -107,8 +127,8 @@ async function onExportPayload(payload: ExportPayload): Promise<void> {
   try {
     await buildAndDownloadPsd(payload);
     setStatusKey('exp.done');
-  } catch (e) {
-    setStatus(String(e));
+  } catch {
+    setStatusKey('err.write');
   } finally {
     setBusy(false);
   }
@@ -127,9 +147,11 @@ window.addEventListener('message', (event: MessageEvent) => {
     case 'importDone': {
       setBusy(false);
       setProgress(null, '');
+      setStatusKey('imp.done');
       renderReport(msg.report as never, state.lang, state.lastWarnings);
       if (state.lastSettings && state.lastSettings.makeAssets) {
         // Настройки ассетов берём из lastSettings (вкладка «Импорт»), а не со скрытой вкладки «Ассеты».
+        setBusy(true);
         const s = state.lastSettings;
         post({
           type: 'assetsFromImport',
@@ -149,6 +171,7 @@ window.addEventListener('message', (event: MessageEvent) => {
       break;
     }
     case 'exportValidateResult': {
+      if (msg.attempted) setBusy(false);
       if (msg.ok) {
         const w = Number(msg.width) || 0;
         const h = Number(msg.height) || 0;
@@ -159,15 +182,17 @@ window.addEventListener('message', (event: MessageEvent) => {
         const reason = String(msg.reason);
         if (reason === 'multi') setStatusKey('exp.multi', { count: Number(msg.count) || 0 });
         else if (reason === 'badType') setStatusKey('exp.badType', { type: String(msg.nodeType) });
+        else if (reason === 'empty') setStatusKey('exp.empty');
+        else if (reason === 'size') setStatusKey('exp.size');
         else setStatusKey('exp.noSelection');
       }
       break;
     }
     case 'exportPayload': {
       const payload = msg.payload as ExportPayload | undefined;
-      if (!payload || !Array.isArray(payload.nodes)) {
+      if (!payload || !Array.isArray(payload.nodes) || !payload.nodes.length) {
         setBusy(false);
-        setStatus('Экспорт-данные пусты или повреждены (nodes отсутствует)');
+        setStatusKey('err.export');
         break;
       }
       void onExportPayload(payload);
@@ -175,8 +200,8 @@ window.addEventListener('message', (event: MessageEvent) => {
     }
     case 'error': {
       setBusy(false);
-      const message = String(msg.message);
-      setStatus(message.startsWith('export:') ? t('exp.noSelection') : message);
+      setProgress(null, '');
+      setStatusKey(String(msg.message));
       break;
     }
     default:
@@ -206,12 +231,25 @@ function init(): void {
   $('langBtn').addEventListener('click', () => {
     state.lang = state.lang === 'ru' ? 'en' : 'ru';
     applyLang();
+    refreshSizeWarning();
   });
+  for (const id of ['setScale', 'setText', 'setHidden', 'setEffects']) {
+    $(id).addEventListener('change', refreshSizeWarning);
+  }
   const input = $('fileInput') as HTMLInputElement;
   const dropzone = $('dropzone');
-  dropzone.addEventListener('click', () => input.click());
+  dropzone.addEventListener('click', e => {
+    if (e.target !== input && !state.busy) input.click();
+  });
+  dropzone.addEventListener('keydown', e => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      if (!e.repeat && !state.busy) input.click();
+    }
+  });
   input.addEventListener('change', () => {
     if (input.files && input.files[0]) void onFile(input.files[0]);
+    input.value = "";
   });
   dropzone.addEventListener('dragover', (e) => {
     e.preventDefault();

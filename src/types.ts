@@ -108,6 +108,7 @@ export interface ExportNodePayload {
 }
 
 export interface ExportPayload {
+  compositePng: Uint8Array;
   frameName: string;
   width: number;
   height: number;
