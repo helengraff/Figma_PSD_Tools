@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PSD Tool</title>
+  <style>/*UI_CSS*/</style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">PSD Tool</div>
+    <button id="langBtn" class="ghost-btn" type="button">EN</button>
+    <button id="closeBtn" class="ghost-btn" type="button" aria-label="Close">✕</button>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab-btn active" data-tab="import" type="button" data-i18n="tabs.import">Импорт</button>
+    <button class="tab-btn" data-tab="export" type="button" data-i18n="tabs.export">Экспорт</button>
+    <button class="tab-btn" data-tab="assets" type="button" data-i18n="tabs.assets">Ассеты</button>
+  </nav>
+
+  <main>
+    <!-- ВКЛАДКА: ИМПОРТ -->
+    <section id="panel-import" class="panel">
+      <div id="dropzone" class="dropzone">
+        <input id="fileInput" type="file" accept=".psd,.psb" hidden />
+        <div id="dropPreview" class="drop-preview hidden">
+          <div class="drop-preview-left">
+            <img id="dropPreviewImg" class="drop-preview-img" alt="" />
+            <div class="drop-preview-meta">
+              <div id="dropPreviewName" class="drop-preview-name"></div>
+              <div id="dropPreviewSize" class="drop-preview-size"></div>
+            </div>
+          </div>
+          <div class="drop-preview-right">
+            <div class="drop-icon">⇩</div>
+            <p><span data-i18n="imp.drop1">Перетащите .psd / .psb сюда или</span> <strong data-i18n="imp.drop2">выберите файл</strong></p>
+          </div>
+        </div>
+        <div class="drop-inner">
+          <div class="drop-icon">⇩</div>
+          <p><span data-i18n="imp.drop1">Перетащите .psd / .psb сюда или</span> <strong data-i18n="imp.drop2">выберите файл</strong></p>
+        </div>
+      </div>
+
+      <div id="fileCard" class="card hidden">
+        <div id="fileName" class="file-name"></div>
+        <div id="fileMeta" class="file-meta"></div>
+        <ul id="fileWarnings" class="warn-list hidden"></ul>
+      </div>
+
+      <div class="card">
+        <h3 class="card-title" data-i18n="imp.settings">Настройки импорта</h3>
+        <label class="field">
+          <span data-i18n="imp.frameMode">Размер фрейма слоя</span>
+          <select id="setFrameMode">
+            <option value="bounds" data-i18n="imp.frameBounds">Границы слоя</option>
+            <option value="doc" data-i18n="imp.frameDoc">Размер документа PSD</option>
+          </select>
+        </label>
+        <label class="check"><input id="setEffects" type="checkbox" checked /> <span data-i18n="imp.effects">Переносить тени в эффекты Figma (иначе запекать в пиксели)</span></label>
+        <label class="check"><input id="setText" type="checkbox" checked /> <span data-i18n="imp.text">Импортировать текст редактируемым</span></label>
+        <p class="hint" data-i18n="imp.textNote">Переносятся текст, шрифт, размер, цвет и выравнивание (шрифт должен быть установлен в системе; сложные эффекты и переносы строк могут отличаться).</p>
+        <label class="check"><input id="setHidden" type="checkbox" /> <span data-i18n="imp.hidden">Импортировать скрытые слои видимыми</span></label>
+        <label class="check"><input id="setBlend" type="checkbox" checked /> <span data-i18n="imp.blend">Сохранять режимы наложения</span></label>
+        <label class="check"><input id="setMasks" type="checkbox" checked /> <span data-i18n="imp.masks">Запекать маски слоёв в альфа-канал</span></label>
+        <div class="row">
+          <label class="field">
+            <span data-i18n="imp.scale">Масштаб</span>
+            <select id="setScale">
+              <option value="100" selected>100%</option>
+              <option value="50">50%</option>
+              <option value="25">25%</option>
+            </select>
+          </label>
+          <label class="field">
+            <span data-i18n="imp.color">Цвет фона секции</span>
+            <select id="setSectionColor" class="color-select">
+              <option value="white" data-i18n="imp.colorWhite">Белый</option>
+              <option value="light" data-i18n="imp.colorLight">Светло-серый</option>
+              <option value="medium" data-i18n="imp.colorMedium">Серый</option>
+              <option value="dark" data-i18n="imp.colorDark">Тёмно-серый</option>
+              <option value="black" data-i18n="imp.colorBlack">Чёрный</option>
+            </select>
+          </label>
+        </div>
+        <label class="check"><input id="setMakeAssets" type="checkbox" /> <span data-i18n="imp.assets">Создать секцию ассетов из слоёв</span></label>
+        <div class="row">
+          <label class="field">
+            <span data-i18n="imp.columns">Колонок</span>
+            <input id="setColumns" type="number" min="1" max="12" value="4" />
+          </label>
+          <label class="field">
+            <span data-i18n="imp.gap">Зазор, px</span>
+            <input id="setGap" type="number" min="0" max="512" value="16" />
+          </label>
+          <label class="check check-inline">
+            <input id="setAssetCompact" type="checkbox" /> <span data-i18n="imp.assetsCompact">Компактно</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="card limits">
+        <h3 class="card-title" data-i18n="lim.title">Ограничения</h3>
+        <ul>
+          <li data-i18n="lim.vectors">Векторные слои растеризуются.</li>
+          <li data-i18n="lim.smart">Smart Objects растеризуются (эффекты запекаются).</li>
+          <li data-i18n="lim.adjust">Коррекционные слои прерывают импорт — уберите их или растеризируйте в Photoshop.</li>
+          <li data-i18n="lim.cmyk">Документы CMYK не поддерживаются.</li>
+        </ul>
+      </div>
+
+      <button id="importBtn" class="primary-btn" type="button" disabled data-i18n="imp.run">Импортировать</button>
+
+      <div id="reportBox" class="card hidden">
+        <h3 class="card-title" data-i18n="rep.title">Отчёт</h3>
+        <div class="rep-grid">
+          <div class="rep-item"><b id="repImported">0</b><span data-i18n="rep.imported">Импортировано слоёв</span></div>
+          <div class="rep-item"><b id="repKeptText">0</b><span data-i18n="rep.keptText">Осталось текстом</span></div>
+          <div class="rep-item"><b id="repRasterized">0</b><span data-i18n="rep.rasterized">Растеризовано</span></div>
+          <div class="rep-item"><b id="repConverted">0</b><span data-i18n="rep.converted">Заменено режимов наложения</span></div>
+          <div class="rep-item"><b id="repSkipped">0</b><span data-i18n="rep.skipped">Пропущено</span></div>
+        </div>
+        <h4 class="sub-title" data-i18n="rep.warnings">Предупреждения</h4>
+        <ul id="repWarnings" class="warn-list hidden"></ul>
+        <h4 class="sub-title" data-i18n="rep.notes">Примечания</h4>
+        <ul id="repNotes" class="warn-list hidden"></ul>
+      </div>
+    </section>
+
+    <!-- ВКЛАДКА: ЭКСПОРТ -->
+    <section id="panel-export" class="panel hidden">
+      <p class="hint" data-i18n="exp.hint">Выделите ровно один фрейм, группу или компонент на канвасе.</p>
+      <div class="card">
+        <label class="check"><input id="exportTextAsText" type="checkbox" checked /> <span data-i18n="exp.textAsText">Экспортировать текст как текст</span></label>
+        <p class="hint" data-i18n="exp.textNote">Переносятся текст, шрифт, размер, цвет и выравнивание (шрифт должен быть установлен в системе; сложные эффекты и переносы строк могут отличаться).</p>
+      </div>
+      <button id="exportBtn" class="primary-btn" type="button" data-i18n="exp.run">Скачать PSD</button>
+    </section>
+
+    <!-- ВКЛАДКА: АССЕТЫ -->
+    <section id="panel-assets" class="panel hidden">
+      <p class="hint" data-i18n="ast.hint">Выберите ноды на канвасе — каждая станет отдельным ассетом в секции.</p>
+      <div class="card">
+        <div class="row">
+          <label class="field">
+            <span data-i18n="imp.columns">Колонок</span>
+            <input id="astColumns" type="number" min="1" max="12" value="4" />
+          </label>
+          <label class="field">
+            <span data-i18n="imp.gap">Зазор, px</span>
+            <input id="astGap" type="number" min="0" max="512" value="16" />
+          </label>
+          <label class="check check-inline">
+            <input id="astCompact" type="checkbox" /> <span data-i18n="imp.assetsCompact">Компактно</span>
+          </label>
+        </div>
+        <label class="field">
+          <span data-i18n="imp.color">Цвет фона секции</span>
+          <select id="astColor" class="color-select">
+            <option value="white" data-i18n="imp.colorWhite">Белый</option>
+            <option value="light" data-i18n="imp.colorLight">Светло-серый</option>
+            <option value="medium" data-i18n="imp.colorMedium">Серый</option>
+            <option value="dark" data-i18n="imp.colorDark">Тёмно-серый</option>
+            <option value="black" data-i18n="imp.colorBlack">Чёрный</option>
+          </select>
+        </label>
+      </div>
+      <button id="assetsBtn" class="primary-btn" type="button" data-i18n="ast.run">Создать секцию ассетов</button>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div id="progressWrap" class="hidden">
+      <div id="progressLabel" class="progress-label"></div>
+      <div class="progress-track"><div id="progressBar" class="progress-bar"></div></div>
+    </div>
+    <div id="status" class="status"></div>
+  </footer>
+
+  <script>/*UI_JS*/</script>
+</body>
+</html>

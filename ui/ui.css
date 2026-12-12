@@ -1,0 +1,389 @@
+/* PSD Tool — стили UI (инлайнится в ui/ui.html при сборке). */
+:root {
+  --bg: var(--figma-color-bg, #ffffff);
+  --bg-secondary: var(--figma-color-bg-secondary, #f7f7f8);
+  --border: var(--figma-color-border, #e5e5e8);
+  --text: var(--figma-color-text, #1e1e1e);
+  --text-secondary: var(--figma-color-text-secondary, #6b6b73);
+  --accent: var(--figma-color-bg-brand, #0d99ff);
+  --accent-hover: var(--figma-color-bg-brand-hover, #0b85e0);
+  --danger: var(--figma-color-text-danger, #d43a2f);
+  --radius: 8px;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--text);
+  font: 12px/1.45 "Inter", "Segoe UI", system-ui, sans-serif;
+}
+
+.hidden { display: none !important; }
+
+/* ── Шапка ── */
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.brand {
+  flex: 1;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+}
+
+.ghost-btn {
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-secondary);
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 11px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.ghost-btn:hover { background: var(--bg-secondary); color: var(--text); }
+
+/* ── Вкладки ── */
+.tabs {
+  display: flex;
+  gap: 4px;
+  padding: 8px 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.tab-btn {
+  flex: 1;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  padding: 8px 4px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  transition: color 0.15s, border-color 0.15s;
+}
+
+.tab-btn:hover { color: var(--text); }
+
+.tab-btn.active {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+
+/* ── Контент ── */
+main {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.hint {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.card {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.card-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.sub-title {
+  margin: 4px 0 0;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+/* ── Dropzone ── */
+.dropzone {
+  border: 2px dashed var(--border);
+  border-radius: var(--radius);
+  padding: 22px 12px;
+  text-align: center;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.dropzone:hover, .dropzone.drag {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+
+.drop-inner p { margin: 0; }
+.drop-icon { font-size: 20px; margin-bottom: 4px; }
+
+/* Двухколоночный dropzone после загрузки PSD */
+.dropzone.dropzone-split { padding: 10px; }
+.dropzone.dropzone-split .drop-inner { display: none; }
+.dropzone.dropzone-split .drop-preview {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  align-items: stretch;
+}
+.dropzone:not(.dropzone-split) .drop-preview { display: none; }
+
+.drop-preview-left {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+}
+.drop-preview-img {
+  max-width: 100%;
+  max-height: 150px;
+  object-fit: contain;
+  border-radius: calc(var(--radius) / 1.5);
+  /* Тёмный фон с шахматкой для прозрачных пикселей */
+  background:
+    linear-gradient(45deg, #2a2a2a 25%, transparent 25%, transparent 75%, #2a2a2a 75%) 0 0 / 16px 16px,
+    linear-gradient(45deg, #2a2a2a 25%, #1c1c1c 25%, #1c1c1c 75%, #2a2a2a 75%) 8px 8px / 16px 16px,
+    #1c1c1c;
+}
+.drop-preview-meta { text-align: center; min-width: 0; width: 100%; }
+.drop-preview-name {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text);
+  word-break: break-all;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.drop-preview-size { font-size: 11px; color: var(--text-secondary); }
+
+.drop-preview-right {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  border-left: 1px dashed var(--border);
+  padding-left: 10px;
+  font-size: 12px;
+  text-align: center;
+}
+.drop-preview-right p { margin: 0; }
+.drop-preview-right .drop-icon { font-size: 18px; margin-bottom: 2px; }
+
+/* ── Карточка файла ── */
+.file-name {
+  font-weight: 700;
+  word-break: break-all;
+}
+
+.file-meta { color: var(--text-secondary); }
+
+.warn-list {
+  margin: 0;
+  padding-left: 16px;
+  color: var(--danger);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* ── Поля настроек ── */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+
+.field > span {
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+select, input[type="number"] {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  padding: 6px 8px;
+  font-size: 12px;
+  font-family: inherit;
+}
+
+select:focus, input[type="number"]:focus {
+  outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  outline-offset: 0;
+  border-color: var(--accent);
+}
+
+/* Единый стиль для обоих выпадающих списков выбора цвета секции.
+   --sel-color / --sel-fg выставляются из JS (paintColorSelect) при выборе настройки. */
+.color-select {
+  background: var(--sel-color, var(--bg));
+  color: var(--sel-fg, var(--text));
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.check input { margin-top: 2px; accent-color: var(--accent); }
+
+/* Чекбокс «Компактно» в ряд с полями: прижат к низу строки, высота как у
+   числового поля (~32px), чтобы чекбокс был на одной линии с input. */
+.check-inline {
+  display: flex;
+  align-items: center;
+  align-self: flex-end;
+  height: 32px;
+}
+
+.check-inline input { margin-top: 0; }
+
+.row {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+  flex-wrap: wrap;
+}
+
+.limits ul {
+  margin: 0;
+  padding-left: 16px;
+  color: var(--text-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* ── Кнопки ── */
+.primary-btn {
+  border: none;
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  font-family: inherit;
+  padding: 10px 12px;
+  cursor: pointer;
+  transition: background 0.15s, opacity 0.15s;
+}
+
+.primary-btn:hover:not(:disabled) { background: var(--accent-hover); }
+
+.primary-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* ── Отчёт ── */
+.rep-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 8px;
+}
+
+.rep-item {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rep-item b { font-size: 16px; }
+
+.rep-item span {
+  color: var(--text-secondary);
+  font-size: 10px;
+}
+
+/* ── Подвал: прогресс и статус ── */
+.footer {
+  border-top: 1px solid var(--border);
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.progress-label {
+  color: var(--text-secondary);
+  margin-bottom: 4px;
+}
+
+.progress-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.progress-bar {
+  height: 100%;
+  width: 0%;
+  border-radius: 2px;
+  background: var(--accent);
+  transition: width 0.2s ease;
+}
+
+.progress-bar.indeterminate {
+  width: 40% !important;
+  animation: indet 1.1s ease-in-out infinite;
+}
+
+@keyframes indet {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(350%); }
+}
+
+.status {
+  color: var(--text-secondary);
+  min-height: 16px;
+  word-break: break-word;
+}

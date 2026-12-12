@@ -1,0 +1,17 @@
+{
+  "name": "psd-tool",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Figma plugin: import PSD, export selections to PSD, lay out assets into sections",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "watch": "node scripts/build.mjs --watch",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@figma/plugin-typings": "^1.143.0",
+    "esbuild": "^0.28.0",
+    "typescript": "^5.0.0"
+  }
+}
